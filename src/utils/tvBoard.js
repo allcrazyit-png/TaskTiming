@@ -55,3 +55,10 @@ const pad2 = n => String(n).padStart(2, '0');
 export function formatClock(date) {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
+
+// Today's defect rate in percent (one decimal), or null before anything is reported.
+export function getDefectRate(goodCount, defectTotal) {
+  const total = goodCount + defectTotal;
+  if (!(total > 0)) return null;
+  return Math.round(defectTotal / total * 1000) / 10;
+}

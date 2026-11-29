@@ -69,3 +69,10 @@ test('clock shows hours, minutes and seconds with leading zeros', () => {
   assert.equal(formatClock(new Date('2026-11-21T09:05:07')), '09:05:07');
   assert.equal(formatClock(new Date('2026-11-21T15:30:59')), '15:30:59');
 });
+
+test('defect rate is defects over all parts, one decimal, and empty before any output', async () => {
+  const { getDefectRate } = await import('../src/utils/tvBoard.js');
+  assert.equal(getDefectRate(1240, 23), 1.8);
+  assert.equal(getDefectRate(0, 0), null);
+  assert.equal(getDefectRate(0, 5), 100);
+});
