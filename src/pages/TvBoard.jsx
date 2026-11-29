@@ -6,7 +6,7 @@ import useScreenWakeLock from '../hooks/useScreenWakeLock';
 import useTvWeather from '../hooks/useTvWeather';
 import { TV_RAIN_ALERT_PERCENT } from '../utils/tvWeather';
 import { getDutyRosterEmployeeId, getWeeklyDutyRoster } from '../utils/dutyRoster';
-import { formatClock, getDefectRate, getNoticeDisplayMs, nextNoticeIndex, TV_NOTICE_HOLD_MS } from '../utils/tvBoard';
+import { formatClock, getBoardEfficiency, getDefectRate, getNoticeDisplayMs, nextNoticeIndex, TV_NOTICE_HOLD_MS } from '../utils/tvBoard';
 import TvNews from '../components/TvNews';
 import './tv-board.css';
 
@@ -181,6 +181,7 @@ export default function TvBoard() {
     const hasNotices = data.notices.length > 0;
     const d = data.todayDefects;
     const defectTotal = d.missing + d.deform + d.appearance + d.other;
+    const efficiency = getBoardEfficiency(data.avgEfficiency, data.todayOperators);
     const defectRate = getDefectRate(data.todayGoodCount, defectTotal);
     const roster = getWeeklyDutyRoster(now);
     const time = hhmm(lastSuccessAt);
@@ -224,8 +225,8 @@ export default function TvBoard() {
                         <div className="hero">{fmt(data.todayGoodCount)}<small>{zh('tv_unit_pcs')}</small></div>
                         <div className="kpis">
                             {kpi(fmt(data.todayOperators), zh('tv_unit_people'), 'tv_operators')}
+                            {kpi(efficiency ?? '—', efficiency == null ? '' : '%', 'tv_efficiency')}
                             {kpi(defectRate ?? '—', defectRate == null ? '' : '%', 'tv_defect_rate')}
-                            {kpi(fmt(data.todayRecordCount), zh('tv_unit_records'), 'tv_uploads')}
                         </div>
                     </section>
                 </div>

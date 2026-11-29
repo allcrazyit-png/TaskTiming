@@ -62,3 +62,10 @@ export function getDefectRate(goodCount, defectTotal) {
   if (!(total > 0)) return null;
   return Math.round(defectTotal / total * 1000) / 10;
 }
+
+// Average efficiency only once enough people have reported that no single person's figure shows through.
+export const TV_EFFICIENCY_MIN_OPERATORS = 3;
+export function getBoardEfficiency(avgEfficiency, operators) {
+  if (!(operators >= TV_EFFICIENCY_MIN_OPERATORS) || !Number.isFinite(avgEfficiency)) return null;
+  return Math.round(avgEfficiency);
+}

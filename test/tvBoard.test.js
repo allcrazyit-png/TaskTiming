@@ -76,3 +76,10 @@ test('defect rate is defects over all parts, one decimal, and empty before any o
   assert.equal(getDefectRate(0, 0), null);
   assert.equal(getDefectRate(0, 5), 100);
 });
+
+test('average efficiency stays hidden until three people have reported', async () => {
+  const { getBoardEfficiency } = await import('../src/utils/tvBoard.js');
+  assert.equal(getBoardEfficiency(118.8, 1), null);
+  assert.equal(getBoardEfficiency(118.8, 2), null);
+  assert.equal(getBoardEfficiency(118.8, 3), 119);
+});
