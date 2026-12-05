@@ -69,3 +69,84 @@ export function getBoardEfficiency(avgEfficiency, operators) {
   if (!(operators >= TV_EFFICIENCY_MIN_OPERATORS) || !Number.isFinite(avgEfficiency)) return null;
   return Math.round(avgEfficiency);
 }
+
+// Manager mode auto-returns to the public floor board after 3 minutes of inactivity.
+export const TV_MANAGER_IDLE_MS = 180_000;
+export const TV_MANAGER_PIN_MAX_LENGTH = 6;
+export const TV_MANAGER_STALE_REPORT_MINUTES = 90;
+
+export function formatCountdown(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${pad2(seconds)}`;
+}
+
+export function getReportElapsedMinutes(lastReportTime, now = new Date()) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(lastReportTime ?? '').trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  const reportMinutes = hours * 60 + minutes;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const diff = nowMinutes - reportMinutes;
+  return diff >= 0 ? diff : null;
+}
+
+export function formatElapsedMinutes(minutes) {
+  if (minutes == null || !Number.isFinite(minutes) || minutes < 0) return '';
+  if (minutes < 1) return '剛剛';
+  if (minutes < 60) return `${Math.round(minutes)} 分鐘前`;
+  const hours = Math.round((minutes / 60) * 10) / 10;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} 小時前`;
+}
+
+export function isManagerOperatorAlert(op) {
+  return (op?.defectMissing ?? 0) > 0 || (op?.avgEfficiency != null && op.avgEfficiency < 90);
+}
+
+function alertPriority(op) {
+  const hasMissing = (op?.defectMissing ?? 0) > 0;
+  const isLowEff = op?.avgEfficiency != null && op.avgEfficiency < 90;
+  if (hasMissing && isLowEff) return 3;
+  if (hasMissing) return 2;
+  if (isLowEff) return 1;
+  return 0;
+}
+
+export function sortManagerOperators(operators, sortBy = 'alert') {
+  const list = Array.isArray(operators) ? [...operators] : [];
+  if (sortBy === 'alert') {
+    return list.sort((a, b) => {
+      const pDiff = alertPriority(b) - alertPriority(a);
+      if (pDiff !== 0) return pDiff;
+      if (b.defectMissing !== a.defectMissing) return b.defectMissing - a.defectMissing;
+      if (alertPriority(a) > 0) {
+        const aEff = a.avgEfficiency ?? Number.POSITIVE_INFINITY;
+        const bEff = b.avgEfficiency ?? Number.POSITIVE_INFINITY;
+        if (aEff !== bEff) return aEff - bEff;
+      }
+      return b.goodCount - a.goodCount;
+    });
+  }
+  if (sortBy === 'efficiency') {
+    return list.sort((a, b) => {
+      const aVal = a.avgEfficiency ?? Number.POSITIVE_INFINITY;
+      const bVal = b.avgEfficiency ?? Number.POSITIVE_INFINITY;
+      if (aVal !== bVal) return aVal - bVal;
+      return b.goodCount - a.goodCount;
+    });
+  }
+  if (sortBy === 'defects') {
+    return list.sort((a, b) => {
+      if (b.defectTotal !== a.defectTotal) return b.defectTotal - a.defectTotal;
+      if (b.defectMissing !== a.defectMissing) return b.defectMissing - a.defectMissing;
+      return b.goodCount - a.goodCount;
+    });
+  }
+  return list.sort((a, b) => {
+    if (b.goodCount !== a.goodCount) return b.goodCount - a.goodCount;
+    return String(a.operatorId).localeCompare(String(b.operatorId));
+  });
+}

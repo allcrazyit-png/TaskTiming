@@ -110,6 +110,79 @@ export async function fetchPublicBoard({
   return mapPublicBoard(await response.json());
 }
 
+export class ManagerBoardPinError extends Error {
+  constructor(message = 'Invalid manager PIN') {
+    super(message);
+    this.name = 'ManagerBoardPinError';
+  }
+}
+
+export function mapManagerBoard(payload = {}) {
+  const operators = Array.isArray(payload.operators) ? payload.operators : [];
+  return {
+    today: text(payload.today),
+    operators: operators.map(op => {
+      const defectMissing = asNumber(op?.defect_missing);
+      const defectDeform = asNumber(op?.defect_deform);
+      const defectAppearance = asNumber(op?.defect_appearance);
+      const defectOther = asNumber(op?.defect_other);
+      const defectTotal = op?.defect_total != null
+        ? asNumber(op.defect_total)
+        : defectMissing + defectDeform + defectAppearance + defectOther;
+      const rawEff = op?.avg_efficiency;
+      const avgEfficiency = rawEff != null && rawEff !== '' && Number.isFinite(Number(rawEff))
+        ? Number(rawEff)
+        : null;
+      return {
+        operatorId: text(op?.operator_id),
+        operatorName: text(op?.operator_name) || '未命名',
+        goodCount: asNumber(op?.good_count),
+        defectMissing,
+        defectDeform,
+        defectAppearance,
+        defectOther,
+        defectTotal,
+        recordCount: asNumber(op?.record_count),
+        avgEfficiency,
+        lastReportTime: text(op?.last_report_time),
+        lastPartNumber: text(op?.last_part_number),
+        lastProductName: text(op?.last_product_name),
+      };
+    }),
+  };
+}
+
+export async function fetchManagerBoard({
+  key,
+  pin,
+  signal,
+  supabaseUrl = SUPABASE_URL,
+  publishableKey = SUPABASE_PUBLISHABLE_KEY,
+} = {}) {
+  if (!key) throw new PublicBoardKeyError('Board key missing from URL');
+  if (!pin) throw new ManagerBoardPinError('Manager PIN missing');
+  if (!supabaseUrl || !publishableKey) {
+    throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY');
+  }
+
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/task_timing_manager_board`, {
+    method: 'POST',
+    signal,
+    headers: {
+      apikey: publishableKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_key: key, p_pin: pin }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (body?.code === '28000') throw new PublicBoardKeyError();
+    if (body?.code === '28P01') throw new ManagerBoardPinError();
+    throw new Error(`Manager board request failed: ${response.status}`);
+  }
+  return mapManagerBoard(await response.json());
+}
+
 
 export function getActiveTaskTimingNotices(notices, today) {
   return (Array.isArray(notices) ? notices : []).filter(notice =>

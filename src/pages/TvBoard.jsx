@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import usePublicBoard from '../hooks/usePublicBoard';
@@ -6,13 +6,39 @@ import useScreenWakeLock from '../hooks/useScreenWakeLock';
 import useTvWeather from '../hooks/useTvWeather';
 import { TV_RAIN_ALERT_PERCENT } from '../utils/tvWeather';
 import { getDutyRosterEmployeeId, getWeeklyDutyRoster } from '../utils/dutyRoster';
-import { formatClock, getBoardEfficiency, getDefectRate, getNoticeDisplayMs, nextNoticeIndex, TV_NOTICE_HOLD_MS } from '../utils/tvBoard';
+import {
+    formatClock,
+    getBoardEfficiency,
+    getDefectRate,
+    getNoticeDisplayMs,
+    nextNoticeIndex,
+    TV_MANAGER_IDLE_MS,
+    TV_NOTICE_HOLD_MS,
+    TV_REFRESH_MS,
+} from '../utils/tvBoard';
+import { fetchManagerBoard, ManagerBoardPinError, PublicBoardKeyError } from '../services/taskTimingRecords';
 import TvNews from '../components/TvNews';
+import TvPinModal from '../components/TvPinModal';
+import TvManagerView from '../components/TvManagerView';
 import './tv-board.css';
 
 const fmt = n => Number(n).toLocaleString('en-US');
 const hhmm = d => (d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '--:--');
 const GAP = '\u3000';
+const PREVIEW_MANAGER_PIN = '1234';
+function minutesAgoHHMM(mins) {
+    const d = new Date(Date.now() - mins * 60_000);
+    return hhmm(d);
+}
+function getPreviewManagerOperators() {
+    return [
+        { operatorId: '26', operatorName: '林祐香', goodCount: 340, defectMissing: 0, defectDeform: 1, defectAppearance: 2, defectOther: 0, defectTotal: 3, recordCount: 3, avgEfficiency: 112, lastReportTime: minutesAgoHHMM(12), lastPartNumber: '55514-02340', lastProductName: '右前門飾板' },
+        { operatorId: '16', operatorName: '何淑如', goodCount: 295, defectMissing: 4, defectDeform: 0, defectAppearance: 3, defectOther: 1, defectTotal: 8, recordCount: 2, avgEfficiency: 103, lastReportTime: minutesAgoHHMM(24), lastPartNumber: '53827-02280', lastProductName: '前輪弧護板 (R邊)' },
+        { operatorId: '33', operatorName: '陳玉薇', goodCount: 260, defectMissing: 0, defectDeform: 1, defectAppearance: 4, defectOther: 0, defectTotal: 5, recordCount: 2, avgEfficiency: 96, lastReportTime: minutesAgoHHMM(40), lastPartNumber: '53828-02280', lastProductName: '前輪弧護板 (L邊)' },
+        { operatorId: '21', operatorName: '楊淑婷', goodCount: 190, defectMissing: 2, defectDeform: 1, defectAppearance: 2, defectOther: 1, defectTotal: 6, recordCount: 2, avgEfficiency: 84, lastReportTime: minutesAgoHHMM(55), lastPartNumber: '67610-02510', lastProductName: '中控台側蓋' },
+        { operatorId: '77', operatorName: '阿里', goodCount: 155, defectMissing: 0, defectDeform: 0, defectAppearance: 1, defectOther: 0, defectTotal: 1, recordCount: 1, avgEfficiency: 106, lastReportTime: minutesAgoHHMM(115), lastPartNumber: '55514-02340', lastProductName: '右前門飾板' },
+    ];
+}
 
 // Development-only fixtures (#/tv?preview=two|long|none|stale|key|connecting), mirroring tv-board-preview.html.
 const PREVIEW_NOTICES = {
@@ -144,8 +170,9 @@ function NoticePanel({ notices, label }) {
 
 export default function TvBoard() {
     const [params] = useSearchParams();
+    const boardKey = params.get('key') ?? '';
     const preview = import.meta.env.DEV ? params.get('preview') : null;
-    const live = usePublicBoard(params.get('key') ?? '', { disabled: Boolean(preview) });
+    const live = usePublicBoard(boardKey, { disabled: Boolean(preview) });
     const previewMissing = preview ? params.get('missing') : null;
     const state = useMemo(() => {
         if (!preview) return live;
@@ -160,6 +187,147 @@ export default function TvBoard() {
     const weather = preview && params.get('rain') != null
         ? { temp: Number(params.get('temp') ?? 30), rain: Number(params.get('rain')) }
         : liveWeather;
+
+    const [pinModalOpen, setPinModalOpen] = useState(false);
+    const [pinLoading, setPinLoading] = useState(false);
+    const [pinError, setPinError] = useState('');
+    const [managerSession, setManagerSession] = useState(() => (
+        preview === 'manager'
+            ? { pin: PREVIEW_MANAGER_PIN, operators: getPreviewManagerOperators(), lastSuccessAt: new Date(), stale: false }
+            : null
+    ));
+    const idleDeadlineRef = useRef(0);
+    const lastMoveResetRef = useRef(0);
+    const [remainingMs, setRemainingMs] = useState(TV_MANAGER_IDLE_MS);
+
+    const exitManagerMode = useCallback(() => {
+        setManagerSession(null);
+        setPinModalOpen(false);
+        setPinError('');
+    }, []);
+
+    const resetIdleTimer = useCallback(() => {
+        idleDeadlineRef.current = Date.now() + TV_MANAGER_IDLE_MS;
+        setRemainingMs(TV_MANAGER_IDLE_MS);
+    }, []);
+
+    const openPinModal = useCallback(() => {
+        setPinError('');
+        setPinModalOpen(true);
+    }, []);
+
+    const closePinModal = useCallback(() => {
+        if (pinLoading) return;
+        setPinModalOpen(false);
+        setPinError('');
+    }, [pinLoading]);
+
+    const handlePinSubmit = useCallback(async (pin) => {
+        setPinLoading(true);
+        setPinError('');
+        try {
+            if (preview) {
+                if (pin !== PREVIEW_MANAGER_PIN) {
+                    setPinError('PIN 碼錯誤，請重試（預覽模式為 1234）');
+                    return;
+                }
+                setManagerSession({ pin, operators: getPreviewManagerOperators(), lastSuccessAt: new Date(), stale: false });
+                setPinModalOpen(false);
+                resetIdleTimer();
+                return;
+            }
+            const result = await fetchManagerBoard({ key: boardKey, pin });
+            setManagerSession({ pin, operators: result.operators, lastSuccessAt: new Date(), stale: false });
+            setPinModalOpen(false);
+            resetIdleTimer();
+        } catch (error) {
+            if (error instanceof ManagerBoardPinError) {
+                setPinError('PIN 碼錯誤，請重試');
+            } else if (error instanceof PublicBoardKeyError) {
+                setPinError('看板密鑰失效，請重新整理頁面');
+            } else {
+                setPinError('無法連線取得資料，請稍後再試');
+            }
+        } finally {
+            setPinLoading(false);
+        }
+    }, [boardKey, preview, resetIdleTimer]);
+
+    // Auto-close the PIN dialog if left idle for 30 seconds on the floor TV.
+    useEffect(() => {
+        if (!pinModalOpen) return undefined;
+        const timer = setTimeout(() => {
+            setPinModalOpen(false);
+            setPinError('');
+        }, 30_000);
+        return () => clearTimeout(timer);
+    }, [pinModalOpen]);
+
+    // Refresh manager operator breakdown every minute while manager mode is open.
+    const managerPin = managerSession?.pin ?? null;
+    useEffect(() => {
+        if (!managerPin || preview) return undefined;
+        let controller = null;
+        const refresh = async () => {
+            controller?.abort();
+            controller = new AbortController();
+            try {
+                const result = await fetchManagerBoard({ key: boardKey, pin: managerPin, signal: controller.signal });
+                if (!controller.signal.aborted) {
+                    setManagerSession(prev => (prev ? { ...prev, operators: result.operators, lastSuccessAt: new Date(), stale: false } : null));
+                }
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                if (error instanceof ManagerBoardPinError || error instanceof PublicBoardKeyError) {
+                    exitManagerMode();
+                } else {
+                    setManagerSession(prev => (prev ? { ...prev, stale: true } : null));
+                }
+            }
+        };
+        const interval = setInterval(refresh, TV_REFRESH_MS);
+        return () => {
+            clearInterval(interval);
+            controller?.abort();
+        };
+    }, [managerPin, boardKey, preview, exitManagerMode]);
+
+    // Auto-return to the floor TV board after 3 minutes without interaction.
+    useEffect(() => {
+        if (!managerPin) return undefined;
+        resetIdleTimer();
+        const onActivity = () => resetIdleTimer();
+        const onMouseMove = () => {
+            const nowMs = Date.now();
+            if (nowMs - lastMoveResetRef.current >= 1_000) {
+                lastMoveResetRef.current = nowMs;
+                resetIdleTimer();
+            }
+        };
+        window.addEventListener('pointerdown', onActivity);
+        window.addEventListener('touchstart', onActivity, { passive: true });
+        window.addEventListener('wheel', onActivity, { passive: true });
+        window.addEventListener('keydown', onActivity);
+        window.addEventListener('mousemove', onMouseMove, { passive: true });
+
+        const tick = setInterval(() => {
+            const left = idleDeadlineRef.current - Date.now();
+            if (left <= 0) {
+                exitManagerMode();
+            } else {
+                setRemainingMs(left);
+            }
+        }, 1_000);
+
+        return () => {
+            clearInterval(tick);
+            window.removeEventListener('pointerdown', onActivity);
+            window.removeEventListener('touchstart', onActivity);
+            window.removeEventListener('wheel', onActivity);
+            window.removeEventListener('keydown', onActivity);
+            window.removeEventListener('mousemove', onMouseMove);
+        };
+    }, [managerPin, resetIdleTimer, exitManagerMode]);
 
     const { i18n } = useTranslation();
     const zh = i18n.getFixedT('zh'), vi = i18n.getFixedT('vi'), id = i18n.getFixedT('id');
@@ -178,6 +346,7 @@ export default function TvBoard() {
     }
 
     const { data, stale, lastSuccessAt } = state;
+    const isInteractive = Boolean(pinModalOpen || managerSession);
     const hasNotices = data.notices.length > 0;
     const d = data.todayDefects;
     const defectTotal = d.missing + d.deform + d.appearance + d.other;
@@ -203,60 +372,84 @@ export default function TvBoard() {
     );
 
     return (
-        <div className="tv-root"><div className="stage">
-            <div className={`screen ${hasNotices ? 'with-notice' : 'no-notice'}`}>
-                <div className="top">
-                    <span className="brand">{zh('tv_brand')}</span>
-                    <Clock zh={zh} />
-                    {stale
-                        ? <span className="live stale"><i />{zh('tv_stale', { time })}</span>
-                        : weather && (
-                            <span className="weather">
-                                {weather.temp}°
-                                <span className={weather.rain >= TV_RAIN_ALERT_PERCENT ? 'wet' : ''}>{zh('tv_rain')} {weather.rain}%</span>
-                            </span>
-                        )}
-                </div>
+        <div className={`tv-root ${isInteractive ? 'interactive' : ''}`}><div className="stage">
+            {managerSession ? (
+                <TvManagerView
+                    clock={<Clock zh={zh} />}
+                    now={now}
+                    summary={data}
+                    operators={managerSession.operators}
+                    remainingMs={remainingMs}
+                    stale={managerSession.stale || stale}
+                    lastUpdatedText={hhmm(managerSession.lastSuccessAt)}
+                    onExit={exitManagerMode}
+                />
+            ) : (
+                <div className={`screen ${hasNotices ? 'with-notice' : 'no-notice'}`}>
+                    <div className="top">
+                        <button type="button" className="brand brand-trigger" onClick={openPinModal} title="點擊切換管理者看板">
+                            {zh('tv_brand')}
+                        </button>
+                        <Clock zh={zh} />
+                        {stale
+                            ? <span className="live stale"><i />{zh('tv_stale', { time })}</span>
+                            : weather && (
+                                <span className="weather">
+                                    {weather.temp}°
+                                    <span className={weather.rain >= TV_RAIN_ALERT_PERCENT ? 'wet' : ''}>{zh('tv_rain')} {weather.rain}%</span>
+                                </span>
+                            )}
+                    </div>
 
-                <div className="main">
-                    {hasNotices && <NoticePanel notices={data.notices} label={L('tv_notice')} />}
-                    <section className="output">
-                        <Eyebrow label={L('tv_today_output')} />
-                        <div className="hero">{fmt(data.todayGoodCount)}<small>{zh('tv_unit_pcs')}</small></div>
-                        <div className="kpis">
-                            {kpi(fmt(data.todayOperators), zh('tv_unit_people'), 'tv_operators')}
-                            {kpi(efficiency ?? '—', efficiency == null ? '' : '%', 'tv_efficiency')}
-                            {kpi(defectRate ?? '—', defectRate == null ? '' : '%', 'tv_defect_rate')}
+                    <div className="main">
+                        {hasNotices && <NoticePanel notices={data.notices} label={L('tv_notice')} />}
+                        <section className="output">
+                            <Eyebrow label={L('tv_today_output')} />
+                            <div className="hero">{fmt(data.todayGoodCount)}<small>{zh('tv_unit_pcs')}</small></div>
+                            <div className="kpis">
+                                {kpi(fmt(data.todayOperators), zh('tv_unit_people'), 'tv_operators')}
+                                {kpi(efficiency ?? '—', efficiency == null ? '' : '%', 'tv_efficiency')}
+                                {kpi(defectRate ?? '—', defectRate == null ? '' : '%', 'tv_defect_rate')}
+                            </div>
+                        </section>
+                    </div>
+
+                    <div className="strip">
+                        <div>
+                            <Eyebrow label={L('tv_defects')}>
+                                {d.missing > 0 && <span className="missing-action">{zh('tv_defect_missing')}：{zh('tv_missing_action')}<em>{vi('tv_missing_action')} · {id('tv_missing_action')}</em></span>}
+                            </Eyebrow>
+                            <div className="row">
+                                <MissingCell count={d.missing} zh={zh} vi={vi} id={id} />
+                                <span className="divider" />
+                                {cell(d.deform, 'tv_defect_deform')}
+                                {cell(d.appearance, 'tv_defect_appearance')}
+                                {cell(d.other, 'tv_defect_other')}
+                                <span className="divider" />
+                                {cell(defectTotal, 'tv_defect_total')}
+                            </div>
                         </div>
-                    </section>
-                </div>
-
-                <div className="strip">
-                    <div>
-                        <Eyebrow label={L('tv_defects')}>
-                            {d.missing > 0 && <span className="missing-action">{zh('tv_defect_missing')}：{zh('tv_missing_action')}<em>{vi('tv_missing_action')} · {id('tv_missing_action')}</em></span>}
-                        </Eyebrow>
-                        <div className="row">
-                            <MissingCell count={d.missing} zh={zh} vi={vi} id={id} />
-                            <span className="divider" />
-                            {cell(d.deform, 'tv_defect_deform')}
-                            {cell(d.appearance, 'tv_defect_appearance')}
-                            {cell(d.other, 'tv_defect_other')}
-                            <span className="divider" />
-                            {cell(defectTotal, 'tv_defect_total')}
+                        <div className="duty">
+                            <Eyebrow label={L('tv_duty')} />
+                            <div className="row">
+                                {person(roster.current.women, 'tv_duty_women')}
+                                <span className="divider" />
+                                {person(roster.current.men, 'tv_duty_men')}
+                            </div>
                         </div>
                     </div>
-                    <div className="duty">
-                        <Eyebrow label={L('tv_duty')} />
-                        <div className="row">
-                            {person(roster.current.women, 'tv_duty_women')}
-                            <span className="divider" />
-                            {person(roster.current.men, 'tv_duty_men')}
-                        </div>
-                    </div>
+                    <TvNews preview={Boolean(preview) && params.get('news') !== 'off'} />
                 </div>
-                <TvNews preview={Boolean(preview) && params.get('news') !== 'off'} />
-            </div>
+            )}
+
+            {pinModalOpen && (
+                <TvPinModal
+                    onSubmit={handlePinSubmit}
+                    onClose={closePinModal}
+                    error={pinError}
+                    loading={pinLoading}
+                />
+            )}
         </div></div>
     );
 }
