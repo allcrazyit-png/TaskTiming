@@ -70,7 +70,7 @@ export default function Home() {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
     const location = useLocation();
-    console.log("VERSION 2.1.0 LOADED - Supabase production records and battle report");
+    console.log("VERSION 2.1.1 LOADED - Supabase production records and battle report");
     const [products, setProducts] = useState(() => readCache(CACHE_KEY_PRODUCTS) || []);
     const [loading, setLoading] = useState(() => !readCache(CACHE_KEY_PRODUCTS));
     const [filters, setFilters] = useState({
@@ -359,7 +359,7 @@ export default function Home() {
 
     const handleStartWork = (product) => {
         if (!selectedOperator) {
-            alert(t('login_required_work') + " (Please select an operator first)");
+            alert(t('login_required_work'));
             return;
         }
 
@@ -378,7 +378,7 @@ export default function Home() {
 
     const handleStartCustomWork = () => {
         if (!selectedOperator) {
-            alert(t('login_required_work') + " (Please select an operator first)");
+            alert(t('login_required_work'));
             return;
         }
 
@@ -996,7 +996,7 @@ export default function Home() {
                             <div
                                 onClick={() => {
                                     if (!selectedOperator) {
-                                        alert(t('login_required_work') + " (Please select an operator first)");
+                                        alert(t('login_required_work'));
                                         return;
                                     }
                                     setShowCustomModal(true);
@@ -1005,8 +1005,8 @@ export default function Home() {
                             >
                                 <span className="material-symbols-outlined text-3xl text-slate-400 dark:text-slate-500">add</span>
                                 <div className="text-center">
-                                    <p className="text-lg font-bold text-slate-700 dark:text-slate-200">手動輸入工作</p>
-                                    <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">臨時任務</p>
+                                    <p className="text-lg font-bold text-slate-700 dark:text-slate-200">{t('custom_work_input_title')}</p>
+                                    <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">{t('temporary_task')}</p>
                                 </div>
                             </div>
                         </div>
@@ -1014,8 +1014,8 @@ export default function Home() {
                 ) : (
                     <div className="text-center py-8 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-500">
                         <span className="material-symbols-outlined text-4xl mb-2 opacity-50 block">favorite_border</span>
-                        <p className="font-bold text-base">尚未有常用產品</p>
-                        <p className="text-sm mt-1">點擊產品的 ♡ 可加入常用</p>
+                        <p className="font-bold text-base">{t('favorites_empty')}</p>
+                        <p className="text-sm mt-1">{t('favorites_empty_hint')}</p>
                     </div>
                 )}
 
@@ -1025,7 +1025,7 @@ export default function Home() {
                     className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 font-bold text-base active:bg-slate-50 dark:active:bg-slate-800/50 transition-colors"
                 >
                     <span className="material-symbols-outlined text-xl">{showFilter ? 'expand_less' : 'search'}</span>
-                    {showFilter ? '收起搜尋' : '找其他產品'}
+                    {showFilter ? t('collapse_search') : t('find_other_products')}
                 </button>
 
                 {/* 篩選器（展開時才顯示） */}
@@ -1286,7 +1286,7 @@ export default function Home() {
                             {/* Version Info */}
                             <div className="mt-4 pb-2 text-center">
                                 <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 tracking-widest uppercase">
-                                    Version 2.1.0
+                                    Version 2.1.1
                                 </p>
                                 <p className="text-[9px] text-slate-300 dark:text-slate-700 mt-1">
                                     Built by Antigravity
