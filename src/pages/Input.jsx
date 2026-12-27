@@ -8,6 +8,7 @@ import ProductImagePreview from '../components/ProductImagePreview';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { calculateDuration, getDefaultWorkDate } from '../utils/workTime';
 
 const AndroidTimePicker = ({ value, onChange }) => {
     const [isOpen, setIsOpen] = useState(false);
@@ -248,11 +249,8 @@ export default function Input() {
     };
 
 
-    // Date state
-    const [workDate, setWorkDate] = useState(() => {
-        const now = new Date();
-        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    });
+    // Date state (08:30 前預設帶入前一天，方便夜班 08:00 下班後填表)
+    const [workDate, setWorkDate] = useState(() => getDefaultWorkDate());
 
     const getFormattedWorkDate = () => {
         // Convert YYYY-MM-DD back to YYYY/MM/DD for backend compatibility
@@ -275,17 +273,6 @@ export default function Input() {
 
     const handleScrapChangeL = (type, delta) => {
         setScrapsL(prev => ({ ...prev, [type]: Math.max(0, prev[type] + delta) }));
-    };
-
-    const calculateDuration = (start, end) => {
-        if (!start || !end) return "";
-        const [startH, startM] = start.split(':').map(Number);
-        const [endH, endM] = end.split(':').map(Number);
-        let diffMins = (endH * 60 + endM) - (startH * 60 + startM);
-        if (diffMins < 0) diffMins += 24 * 60; // Handle overnight
-        const hours = Math.floor(diffMins / 60);
-        const mins = diffMins % 60;
-        return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00`;
     };
 
     const handleConfirm = () => {

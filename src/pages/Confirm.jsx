@@ -3,6 +3,7 @@ import { submitTaskTimingBatch } from '../services/submitTaskTimingRecord';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import confetti from 'canvas-confetti';
+import { isOvernightRange } from '../utils/workTime';
 
 // TODO: Replace with your actual Google Apps Script Web App URL
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHcmD5yIdsLeDjE9b3O5zTW-Uygh_RdM6LdFG4gRdgqawouUNQJeq-La8zUJbltpHHYA/exec";
@@ -62,6 +63,7 @@ export default function Confirm() {
     const hasR = goodCountR + sumScraps(location.state?.scrapsR) > 0;
     const hasL = goodCountL + sumScraps(location.state?.scrapsL) > 0;
     const onlySide = isDual && hasR !== hasL ? (hasR ? 'side_r' : 'side_l') : null;
+    const isOvernight = isOvernightRange(startTime, endTime);
     const durationParts = String(totalTime || '').split(':').map(Number);
     const readableDuration = durationParts.length === 3 && durationParts.every(Number.isFinite)
         ? [durationParts[0] > 0 && t('confirm_hours', { count: durationParts[0] }), durationParts[1] > 0 && t('confirm_minutes', { count: durationParts[1] }), (durationParts[2] > 0 || durationParts.every(value => value === 0)) && t('confirm_seconds', { count: durationParts[2] })].filter(Boolean).join(' ')
@@ -409,8 +411,16 @@ export default function Confirm() {
                     <section className="space-y-2">
                         <h2 className="text-base font-bold text-slate-600 dark:text-slate-300">{t('work_time')}</h2>
                         <p className="text-xl font-bold text-slate-700 dark:text-slate-200">{workDate}</p>
-                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{startTime} – {endTime}</p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">
+                                {startTime} – {isOvernight ? `${t('next_day_prefix')} ${endTime}` : endTime}
+                            </p>
+                            {isOvernight && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-sm font-black text-amber-800 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200">
+                                    <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">dark_mode</span>
+                                    {t('overnight_badge')}
+                                </span>
+                            )}
                             <p className="text-base text-slate-600 dark:text-slate-300">{t('confirm_duration', { duration: readableDuration })}</p>
                         </div>
                     </section>

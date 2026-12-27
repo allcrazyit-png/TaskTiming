@@ -21,6 +21,7 @@ import {
 } from '../services/taskTimingEmployees';
 import { fetchTaskTimingProducts } from '../services/taskTimingProducts';
 import { formatLatestLocalUpload } from '../utils/localUploadStatus';
+import { calculateDurationMinutes } from '../utils/workTime';
 
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHcmD5yIdsLeDjE9b3O5zTW-Uygh_RdM6LdFG4gRdgqawouUNQJeq-La8zUJbltpHHYA/exec";
 
@@ -70,7 +71,7 @@ export default function Home() {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
     const location = useLocation();
-    console.log("VERSION 2.1.1 LOADED - Supabase production records and battle report");
+    console.log("VERSION 2.2.0 LOADED - Supabase production records and battle report");
     const [products, setProducts] = useState(() => readCache(CACHE_KEY_PRODUCTS) || []);
     const [loading, setLoading] = useState(() => !readCache(CACHE_KEY_PRODUCTS));
     const [filters, setFilters] = useState({
@@ -853,13 +854,8 @@ export default function Home() {
                                     const startStr = record.startTime || '--:--';
                                     const endStr = record.endTime || new Date(record.submitTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
                                     const displayDate = record.workDate || record.date || record.submitDate;
-                                    let durationStr = null;
-                                    if (record.startTime && record.endTime && record.startTime !== '--:--') {
-                                        const [sh, sm] = record.startTime.split(':').map(Number);
-                                        const [eh, em] = record.endTime.split(':').map(Number);
-                                        const diff = (eh * 60 + em) - (sh * 60 + sm);
-                                        if (diff > 0) durationStr = `${diff}分`;
-                                    }
+                                    const diff = calculateDurationMinutes(record.startTime, record.endTime);
+                                    const durationStr = diff > 0 ? `${diff}分` : null;
                                     return (
                                         <div key={index} className="bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 p-3 rounded-xl shadow-sm flex items-start gap-3">
                                             {/* Time block */}
@@ -1286,7 +1282,7 @@ export default function Home() {
                             {/* Version Info */}
                             <div className="mt-4 pb-2 text-center">
                                 <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 tracking-widest uppercase">
-                                    Version 2.1.1
+                                    Version 2.2.0
                                 </p>
                                 <p className="text-[9px] text-slate-300 dark:text-slate-700 mt-1">
                                     Built by Antigravity

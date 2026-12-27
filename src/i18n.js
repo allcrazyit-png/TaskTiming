@@ -185,6 +185,8 @@ const resources = {
             "confirm_minutes": "{{count}} 分鐘",
             "confirm_seconds": "{{count}} 秒",
             "confirm_upload_count": "將上傳 {{count}} 筆紀錄",
+            "next_day_prefix": "隔日",
+            "overnight_badge": "跨日",
 
             "enlarge_photo": "點擊放大 {{name}} 的圖片",
             "close_photo": "關閉",
@@ -491,6 +493,8 @@ const resources = {
             "confirm_minutes": "{{count}} phút",
             "confirm_seconds": "{{count}} giây",
             "confirm_upload_count": "Sẽ tải lên {{count}} bản ghi",
+            "next_day_prefix": "hôm sau",
+            "overnight_badge": "Qua ngày",
 
             "enlarge_photo": "Phóng to ảnh {{name}}",
             "close_photo": "Đóng",
@@ -797,6 +801,8 @@ const resources = {
             "confirm_minutes": "{{count}} menit",
             "confirm_seconds": "{{count}} detik",
             "confirm_upload_count": "Akan mengunggah {{count}} catatan",
+            "next_day_prefix": "besok",
+            "overnight_badge": "Lintas hari",
 
             "enlarge_photo": "Perbesar foto {{name}}",
             "close_photo": "Tutup",
