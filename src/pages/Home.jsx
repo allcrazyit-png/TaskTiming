@@ -21,7 +21,7 @@ import {
 } from '../services/taskTimingEmployees';
 import { fetchTaskTimingProducts } from '../services/taskTimingProducts';
 import { formatLatestLocalUpload } from '../utils/localUploadStatus';
-import { calculateDurationMinutes } from '../utils/workTime';
+import { calculateDurationMinutes, summarizeLocalUploadReminder } from '../utils/workTime';
 
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHcmD5yIdsLeDjE9b3O5zTW-Uygh_RdM6LdFG4gRdgqawouUNQJeq-La8zUJbltpHHYA/exec";
 
@@ -71,7 +71,7 @@ export default function Home() {
     const { t, i18n } = useTranslation();
     const navigate = useNavigate();
     const location = useLocation();
-    console.log("VERSION 2.2.0 LOADED - Supabase production records and battle report");
+    console.log("VERSION 2.3.0 LOADED - Supabase production records and battle report");
     const [products, setProducts] = useState(() => readCache(CACHE_KEY_PRODUCTS) || []);
     const [loading, setLoading] = useState(() => !readCache(CACHE_KEY_PRODUCTS));
     const [filters, setFilters] = useState({
@@ -115,6 +115,7 @@ export default function Home() {
     const [showFilter, setShowFilter] = useState(false);
 
     const [latestUploadStatus, setLatestUploadStatus] = useState(null);
+    const [dismissedGapDate, setDismissedGapDate] = useState('');
     const [masterRefresh, setMasterRefresh] = useState(0);
     const [masterBusy, setMasterBusy] = useState(false);
     const [masterStatus, setMasterStatus] = useState('');
@@ -189,6 +190,7 @@ export default function Home() {
             const existingHistory = JSON.parse(localStorage.getItem(historyKey) || '[]');
             setOperatorHistory(existingHistory);
             setLatestUploadStatus(formatLatestLocalUpload(existingHistory));
+            setDismissedGapDate(localStorage.getItem(`dismissedGapReminder_${id}`) || '');
         } catch (e) {
             console.error(e);
             setLatestUploadStatus(null);
@@ -923,10 +925,25 @@ export default function Home() {
                                         }
                                         const hour = new Date().getHours();
                                         const greetingKey = hour < 12 ? 'buddy_home_morning' : hour < 18 ? 'buddy_home_afternoon' : 'buddy_home_evening';
+                                        const summary = summarizeLocalUploadReminder(operatorHistory);
+                                        const loggedHours = Math.floor(summary.todayTotalMinutes / 60);
+                                        const loggedMins = summary.todayTotalMinutes % 60;
+                                        const loggedText = [
+                                            loggedHours > 0 && t('confirm_hours', { count: loggedHours }),
+                                            loggedMins > 0 && t('confirm_minutes', { count: loggedMins }),
+                                        ].filter(Boolean).join(' ');
                                         return (
                                             <>
                                                 <h2 className="home-greeting break-words text-sm font-bold text-slate-700 dark:text-slate-200">{t(greetingKey)}</h2>
-                                                {latestUploadStatus && (
+                                                {summary.todayTotalMinutes > 0 ? (
+                                                    <p className={`mt-0.5 break-words text-sm font-bold ${
+                                                        summary.isTodayGoalMet
+                                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                                            : 'text-amber-700 dark:text-amber-300'
+                                                    }`}>
+                                                        {t('today_logged_label')}：{loggedText}{summary.isTodayGoalMet ? ' ✓' : ''}
+                                                    </p>
+                                                ) : latestUploadStatus && (
                                                     <p className="mt-0.5 break-words text-sm font-bold text-slate-500 dark:text-slate-400">
                                                         {t(latestUploadStatus.isToday ? 'latest_upload_today' : 'latest_upload_day', latestUploadStatus)}
                                                     </p>
@@ -973,6 +990,36 @@ export default function Home() {
             <main className="flex-1 p-4 pb-24 space-y-6">
 
                 <NoticeCards notices={notices.filter(isUnread)} isUnread={isUnread} markRead={markRead} />
+
+                {/* 超過 1 個平日未上傳的精簡溫和提醒（平常不顯示，不佔首頁空間） */}
+                {selectedOperator && (() => {
+                    const summary = summarizeLocalUploadReminder(operatorHistory);
+                    const showGapReminder = summary.missedWeekdays >= 1 && dismissedGapDate !== summary.currentWorkDate;
+                    if (!showGapReminder) return null;
+                    const handleDismissGap = () => {
+                        const currentOpId = selectedOperator?.match(/\[(.*?)\]/)?.[1];
+                        if (currentOpId) localStorage.setItem(`dismissedGapReminder_${currentOpId}`, summary.currentWorkDate);
+                        setDismissedGapDate(summary.currentWorkDate);
+                    };
+
+                    return (
+                        <div role="status" className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                                <span className="material-symbols-outlined text-2xl text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true">notifications_active</span>
+                                <p className="text-base font-bold leading-snug text-amber-950 dark:text-amber-100">
+                                    {t('upload_gap_reminder', { month: summary.latestMonth, day: summary.latestDay })}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleDismissGap}
+                                className="shrink-0 min-h-14 sm:min-w-[96px] rounded-xl bg-amber-600 px-5 py-2 text-base font-black text-white shadow-sm active:scale-[0.98] transition-transform hover:bg-amber-700"
+                            >
+                                {t('reminder_dismiss')}
+                            </button>
+                        </div>
+                    );
+                })()}
 
                 {/* 常用產品（主要入口） */}
                 {favoriteProducts.length > 0 ? (
@@ -1282,7 +1329,7 @@ export default function Home() {
                             {/* Version Info */}
                             <div className="mt-4 pb-2 text-center">
                                 <p className="text-[10px] font-bold text-slate-400 dark:text-slate-600 tracking-widest uppercase">
-                                    Version 2.2.0
+                                    Version 2.3.0
                                 </p>
                                 <p className="text-[9px] text-slate-300 dark:text-slate-700 mt-1">
                                     Built by Antigravity
